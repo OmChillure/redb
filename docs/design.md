@@ -496,3 +496,20 @@ Therefore, we make only a few assumptions about the guarantees provided by the u
    a range of bytes in a file, no bytes outside of that range will change,
    even if the write occurs just before a crash or power failure. sqlite makes this same
    assumption, by default, in all modern versions.
+
+# Encryption (optional)
+
+When the `encryption` cargo feature is enabled, redb can wrap any `StorageBackend` in an
+encrypting layer. This does **not** change the logical redb file format described above.
+Instead, an encrypted database file has:
+
+1. A 128-byte plaintext encryption header at offset 0, with magic `redbenc\x1a\n`, KDF
+   parameters, a random salt, and an AES-GCM key-check blob used to reject wrong keys with a
+   clear error before any database pages are interpreted.
+2. The normal redb database content (starting with the unencrypted magic number and super-header)
+   stored after the encryption header, encrypted with AES-256-CTR using a position-based
+   counter so arbitrary-offset reads and writes remain valid.
+
+Unencrypted databases are detected by their original magic number and are opened without
+encryption, so existing files continue to work unchanged. Passphrases are converted to keys
+with Argon2id; raw 256-bit keys are also supported.

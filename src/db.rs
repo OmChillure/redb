@@ -1279,6 +1279,8 @@ pub struct Builder {
     region_size: Option<u64>,
     cache_size: usize,
     repair_callback: Box<dyn Fn(&mut RepairSession)>,
+    #[cfg(feature = "encryption")]
+    encryption: Option<crate::encryption::EncryptionSecret>,
 }
 
 impl Builder {
@@ -1297,6 +1299,8 @@ impl Builder {
             region_size: None,
             cache_size: 1024 * 1024 * 1024,
             repair_callback: Box::new(|_| {}),
+            #[cfg(feature = "encryption")]
+            encryption: None,
         }
     }
 
@@ -1335,11 +1339,57 @@ impl Builder {
         self
     }
 
+    /// Encrypt the database with a raw 256-bit key.
+    ///
+    /// All data written to disk is encrypted with AES-256-CTR. Opening the database
+    /// later requires the same key; a wrong key fails with
+    /// [`DatabaseError::IncorrectEncryptionKey`]. Existing unencrypted databases
+    /// cannot be opened with a key set (see [`DatabaseError::EncryptionNotEnabled`]).
+    ///
+    /// Requires the `encryption` cargo feature.
+    #[cfg(feature = "encryption")]
+    pub fn encryption_key(&mut self, key: [u8; 32]) -> &mut Self {
+        self.encryption = Some(crate::encryption::EncryptionSecret::Key(key));
+        self
+    }
+
+    /// Encrypt the database with a passphrase.
+    ///
+    /// The passphrase is converted to a key with Argon2id using a per-database
+    /// random salt stored in the file header. Prefer [`Self::encryption_key`] when
+    /// you already have a high-entropy key.
+    ///
+    /// Requires the `encryption` cargo feature.
+    #[cfg(feature = "encryption")]
+    pub fn encryption_passphrase(&mut self, passphrase: impl AsRef<[u8]>) -> &mut Self {
+        self.encryption = Some(crate::encryption::EncryptionSecret::Passphrase(
+            passphrase.as_ref().to_vec(),
+        ));
+        self
+    }
+
     #[cfg(any(test, fuzzing))]
     pub fn set_region_size(&mut self, size: u64) -> &mut Self {
         assert!(size.is_power_of_two());
         self.region_size = Some(size);
         self
+    }
+
+    /// Apply optional encryption wrapping to a storage backend.
+    fn wrap_backend(
+        &self,
+        backend: Box<dyn StorageBackend>,
+        allow_initialize: bool,
+    ) -> Result<Box<dyn StorageBackend>, DatabaseError> {
+        #[cfg(feature = "encryption")]
+        {
+            crate::encryption::wrap_backend(backend, self.encryption.as_ref(), allow_initialize)
+        }
+        #[cfg(not(feature = "encryption"))]
+        {
+            let _ = (self, allow_initialize);
+            Ok(backend)
+        }
     }
 
     /// Opens the specified file as a redb database.
@@ -1354,8 +1404,9 @@ impl Builder {
             .truncate(false)
             .open(path)?;
 
+        let backend = self.wrap_backend(Box::new(FileBackend::new(file)?), true)?;
         Database::new(
-            Box::new(FileBackend::new(file)?),
+            backend,
             true,
             self.page_size,
             self.region_size,
@@ -1368,8 +1419,9 @@ impl Builder {
     pub fn open(&self, path: impl AsRef<Path>) -> Result<Database, DatabaseError> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
 
+        let backend = self.wrap_backend(Box::new(FileBackend::new(file)?), false)?;
         Database::new(
-            Box::new(FileBackend::new(file)?),
+            backend,
             false,
             self.page_size,
             None,
@@ -1389,20 +1441,17 @@ impl Builder {
     ) -> Result<ReadOnlyDatabase, DatabaseError> {
         let file = OpenOptions::new().read(true).open(path)?;
 
-        ReadOnlyDatabase::new(
-            Box::new(FileBackend::new_internal(file, true)?),
-            self.page_size,
-            None,
-            self.cache_size,
-        )
+        let backend = self.wrap_backend(Box::new(FileBackend::new_internal(file, true)?), false)?;
+        ReadOnlyDatabase::new(backend, self.page_size, None, self.cache_size)
     }
 
     /// Open an existing or create a new database in the given `file`.
     ///
     /// The file must be empty or contain a valid database.
     pub fn create_file(&self, file: File) -> Result<Database, DatabaseError> {
+        let backend = self.wrap_backend(Box::new(FileBackend::new(file)?), true)?;
         Database::new(
-            Box::new(FileBackend::new(file)?),
+            backend,
             true,
             self.page_size,
             self.region_size,
@@ -1416,8 +1465,9 @@ impl Builder {
         &self,
         backend: impl StorageBackend,
     ) -> Result<Database, DatabaseError> {
+        let backend = self.wrap_backend(Box::new(backend), true)?;
         Database::new(
-            Box::new(backend),
+            backend,
             true,
             self.page_size,
             self.region_size,

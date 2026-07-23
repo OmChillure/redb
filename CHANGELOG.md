@@ -1,6 +1,11 @@
 # redb - Changelog
 
 ## 4.2.0 - 2026-XX-XX
+* Add optional transparent database encryption behind the `encryption` cargo feature.
+  Configure a key or passphrase with `Builder::encryption_key` /
+  `Builder::encryption_passphrase`. Data is encrypted with AES-256-CTR before it is
+  written to storage; wrong keys fail with `DatabaseError::IncorrectEncryptionKey`.
+  Existing unencrypted databases continue to work without configuration.
 * Fix a crash during a transaction that grows the database file leaving the database permanently
   unopenable afterward.
 * Fix a potential deadlock when removing a value from a multimap table causes its value-set to

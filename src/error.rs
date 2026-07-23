@@ -213,6 +213,15 @@ pub enum DatabaseError {
     UpgradeRequired(u8),
     /// A transaction is still in-progress
     TransactionInProgress,
+    /// The database is encrypted but no encryption key or passphrase was provided.
+    ///
+    /// Provide a key via `Builder::encryption_key` or `Builder::encryption_passphrase`
+    /// (requires the `encryption` cargo feature).
+    EncryptionKeyRequired,
+    /// An encryption key or passphrase was provided, but the database is not encrypted.
+    EncryptionNotEnabled,
+    /// The provided encryption key or passphrase is incorrect.
+    IncorrectEncryptionKey,
     /// Error from underlying storage
     Storage(StorageError),
 }
@@ -224,6 +233,9 @@ impl From<DatabaseError> for Error {
             DatabaseError::RepairAborted => Error::RepairAborted,
             DatabaseError::UpgradeRequired(x) => Error::UpgradeRequired(x),
             DatabaseError::TransactionInProgress => Error::TransactionInProgress,
+            DatabaseError::EncryptionKeyRequired => Error::EncryptionKeyRequired,
+            DatabaseError::EncryptionNotEnabled => Error::EncryptionNotEnabled,
+            DatabaseError::IncorrectEncryptionKey => Error::IncorrectEncryptionKey,
             DatabaseError::Storage(storage) => storage.into(),
         }
     }
@@ -261,6 +273,21 @@ impl Display for DatabaseError {
                     f,
                     "A transaction is still in progress. Operation cannot be performed."
                 )
+            }
+            DatabaseError::EncryptionKeyRequired => {
+                write!(
+                    f,
+                    "Database is encrypted. Provide an encryption key or passphrase to open it."
+                )
+            }
+            DatabaseError::EncryptionNotEnabled => {
+                write!(
+                    f,
+                    "Encryption key or passphrase provided, but the database is not encrypted."
+                )
+            }
+            DatabaseError::IncorrectEncryptionKey => {
+                write!(f, "Incorrect encryption key or passphrase.")
             }
             DatabaseError::Storage(storage) => storage.fmt(f),
         }
@@ -569,6 +596,12 @@ pub enum Error {
     LockPoisoned(&'static panic::Location<'static>),
     /// The transaction is still referenced by a table or other object
     ReadTransactionStillInUse(Box<ReadTransaction>),
+    /// The database is encrypted but no encryption key or passphrase was provided.
+    EncryptionKeyRequired,
+    /// An encryption key or passphrase was provided, but the database is not encrypted.
+    EncryptionNotEnabled,
+    /// The provided encryption key or passphrase is incorrect.
+    IncorrectEncryptionKey,
 }
 
 impl<T> From<PoisonError<T>> for Error {
@@ -694,6 +727,21 @@ impl Display for Error {
                     f,
                     "Operation requires Durability::Immediate for the current transaction."
                 )
+            }
+            Error::EncryptionKeyRequired => {
+                write!(
+                    f,
+                    "Database is encrypted. Provide an encryption key or passphrase to open it."
+                )
+            }
+            Error::EncryptionNotEnabled => {
+                write!(
+                    f,
+                    "Encryption key or passphrase provided, but the database is not encrypted."
+                )
+            }
+            Error::IncorrectEncryptionKey => {
+                write!(f, "Incorrect encryption key or passphrase.")
             }
             Error::ReadTransactionStillInUse(_) => {
                 write!(f, "Transaction still in use")

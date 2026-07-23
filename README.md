@@ -45,6 +45,34 @@ are any future changes to it.
 * MVCC support for concurrent readers & writer, without blocking
 * Crash-safe by default
 * Savepoints and rollbacks
+* Optional transparent encryption (`encryption` cargo feature)
+
+### Encryption
+
+Enable the `encryption` feature and pass a key or passphrase when opening the database.
+Application code is unchanged; data is encrypted with AES-256-CTR before it hits disk.
+
+```rust
+use redb::{ReadableDatabase, TableDefinition};
+
+const TABLE: TableDefinition<&str, &str> = TableDefinition::new("secrets");
+
+fn main() -> Result<(), redb::Error> {
+    let db = redb::Builder::new()
+        .encryption_passphrase("correct horse battery staple")
+        .create("encrypted.redb")?;
+    let write_txn = db.begin_write()?;
+    {
+        let mut table = write_txn.open_table(TABLE)?;
+        table.insert("token", "super-secret")?;
+    }
+    write_txn.commit()?;
+    Ok(())
+}
+```
+
+Wrong keys fail with `DatabaseError::IncorrectEncryptionKey`. Existing unencrypted
+databases keep working without any encryption configuration.
 
 ## Development
 To run all the tests and benchmarks a few extra dependencies are required:

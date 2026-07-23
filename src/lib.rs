@@ -28,6 +28,7 @@
 //! - MVCC support for concurrent readers & writer, without blocking
 //! - Crash-safe by default
 //! - Savepoints and rollbacks
+//! - Optional transparent encryption (`encryption` cargo feature)
 //!
 //! # Example
 //!
@@ -86,6 +87,8 @@ pub type Result<T = (), E = StorageError> = std::result::Result<T, E>;
 pub mod backends;
 mod complex_types;
 mod db;
+#[cfg(feature = "encryption")]
+mod encryption;
 mod error;
 mod multimap_table;
 mod sealed;
